@@ -1,0 +1,9 @@
+.venv
+resources/stash/
+resources/config.yaml
+resources/pg_schema_catalog.yaml
+runnable
+mcp_custom/__pycache__
+utils/__pycache__
+t.py
+play.py

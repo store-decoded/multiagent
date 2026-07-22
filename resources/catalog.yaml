@@ -1,0 +1,1372 @@
+schema: public
+relationships: 
+  order_order:
+    alias: oo
+    joins:
+      order_thirdpartyorder:
+        table: order_thirdpartyorder
+        alias: otpo
+        type: LEFT JOIN
+        "on": otpo.order_ptr_id = oo.id
+      order_carbodyorder:
+        table: order_carbodyorder
+        alias: ocbo
+        type: LEFT JOIN
+        "on": ocbo.order_ptr_id = oo.id
+      order_sanhabinfo:
+        table: order_sanhabinfo
+        alias: osi
+        type: LEFT JOIN
+        "on": osi.id = oo.sanhab_info_id
+      auth_user:
+        table: auth_user
+        alias: au
+        type: LEFT JOIN
+        "on": au.id = oo.user_id
+      insurance_insurancecompany:
+        table: insurance_insurancecompany
+        alias: iic
+        type: LEFT JOIN
+        "on": iic.id = oo.company_id
+      partners_api_partner:
+        table: partners_api_partner
+        alias: pap
+        type: LEFT JOIN
+        "on": pap.id = oo.partner_id
+
+golden_queries:
+  pg_sales_metrics:
+    base: order_order
+    description: >
+      SALES & FULFILLMENT METRICS report. Use for questions about GMV, NMV,
+      gross/successful orders, cancel rate, fulfillment rate, AOV, and
+      partner-specific (e.g. snappbimeh) performance. Returns ONE summary row
+      of aggregated KPIs. Supports date filtering via since/until.
+    base: order_order
+    aggregate: true
+    use_joins: [partner]
+    date_column: order_order.created_date
+    filterable: []
+    select:
+      # ---- overall totals ----
+      Gross_Orders: >
+        count(distinct case when order_order.state_id not in (1,2)
+          then order_order.id end)
+      Successful_Orders: >
+        count(distinct case when order_order.state_id not in (1,2,3,5,38)
+          then order_order.id end)
+      Cancel_Rate: >
+        100.00 - (100.00 * count(case when order_order.state_id not in (1,2,3,5,38)
+          then order_order.id end) /
+          nullif(count(case when order_order.state_id not in (1,2)
+          then order_order.id end),0))
+      GMV_Total: >
+        sum(case when order_order.state_id not in (1,2)
+          then order_order.price end)
+      NMV_Total: >
+        sum(case when order_order.state_id not in (1,2,3,5,38)
+          then order_order.price end)
+      Fulfillment_Rate: >
+        100.00 * count(case when order_order.state_id not in (1,2,3,5,38)
+          then order_order.id end) /
+          nullif(count(case when order_order.state_id not in (1,2)
+          then order_order.id end),0)
+      # ---- snappbimeh partner ----
+      Gross_snappbimeh: >
+        count(case when partners_api_partner__via__partner_id.name='snappbimeh'
+          and order_order.state_id not in (1,2) then order_order.id end)
+      Successful_snappbimeh: >
+        count(case when partners_api_partner__via__partner_id.name='snappbimeh'
+          and order_order.state_id not in (1,2,3,5,38) then order_order.id end)
+      Fulfillment_Rate_snappbimeh: >
+        100.00 * count(case when partners_api_partner__via__partner_id.name='snappbimeh'
+          and order_order.state_id not in (1,2,3,5,38) then order_order.id end) /
+          nullif(count(case when partners_api_partner__via__partner_id.name='snappbimeh'
+          and order_order.state_id not in (1,2) then order_order.id end),0)
+      AOV_snappbimeh: >
+        avg(case when partners_api_partner__via__partner_id.name='snappbimeh'
+          and order_order.state_id not in (1,2,3,5,38) then order_order.price end)
+      NMV_snappbimeh: >
+        sum(case when partners_api_partner__via__partner_id.name='snappbimeh'
+          and order_order.state_id not in (1,2,3,5,38) then order_order.price end)
+tables:
+- name: order_order
+  approx_rows: 0
+  description: 'this is the main order table, which contains all the orders and their details in denormalized form.perfect starting  point for any order-related queries.'
+  keywords: []
+  columns:
+  - name: id
+    type: integer
+    description: 'this is the id that joins with column order_ptr_id in the order_carbodyorder and order_thirdpartyorder ,etc.., which contain additional details specific to those types of orders.'
+  - name: created_date
+    type: timestamp with time zone
+    description: 'the date when the order was created'
+  - name: last_modified_date
+    type: timestamp with time zone
+    description: 'the date when the order was last modified'
+  - name: type
+    type: character varying
+    description: 'the type of the order (e.g., carbody, thirdparty insurance, etc.)'
+  - name: price
+    type: integer
+    description: 'the total price of the order'
+  - name: discount
+    type: double precision
+    description: 'the discount applied to the order'
+  - name: delivery_time
+    type: timestamp with time zone
+    description: 'the time when the order will be delivered'
+  - name: last_policy_exp_date
+    type: date
+    description: 'the date when the last policy expires'
+  - name: uid
+    type: character varying
+    description: 'the unique identifier for the order'
+  - name: tracking_code
+    type: character varying
+    description: 'the tracking code for the order'
+  - name: referrer
+    type: text
+    description: 'the referrer for the order'
+  - name: is_deleted
+    type: boolean
+    description: 'whether the order is deleted'
+  - name: company_id
+    type: integer
+    description: 'the ID of the company associated with the order'
+  - name: user_id
+    type: integer
+    description: 'the ID of the user who placed the order'
+  - name: installment_payment_rates
+    type: character varying
+    description: 'the payment rates for installments'
+  - name: state_id
+    type: integer
+    description: 'the ID of the state associated with the order'
+  - name: installment_description
+    type: text
+    description: 'a description of the installment plan'
+  - name: delivery_cost
+    type: integer
+    description: 'the cost of delivering the order'
+  - name: price_before_confirmation
+    type: integer
+    description: 'the price of the order before confirmation'
+  - name: is_deposited
+    type: boolean
+    description: 'whether the order has been deposited'
+  - name: is_verified
+    type: integer
+    description: ''
+  - name: special_discount
+    type: integer
+    description: ''
+  - name: agency_bimebazar_discount
+    type: integer
+    description: ''
+  - name: has_payment_on_delivery
+    type: boolean
+    description: ''
+  - name: issued_date
+    type: timestamp with time zone
+    description: ''
+  - name: cheques_delivery_state
+    type: character varying
+    description: ''
+  - name: previous_company_id
+    type: integer
+    description: ''
+  - name: confirmed_last_policy_exp_date
+    type: date
+    description: ''
+  - name: delivery_address_id
+    type: integer
+    description: ''
+  - name: delivery_time_start
+    type: timestamp with time zone
+    description: ''
+  - name: tracking_situation
+    type: character varying
+    description: ''
+  - name: offer_uid
+    type: character varying
+    description: ''
+  - name: order_last_policy_delivery_state
+    type: character varying
+    description: ''
+  - name: order_new_policy_image
+    type: character varying
+    description: ''
+  - name: posted_tracking_code
+    type: character varying
+    description: ''
+  - name: is_express
+    type: boolean
+    description: ''
+  - name: state_canceled
+    type: character varying
+    description: ''
+  - name: cheque_image_required
+    type: boolean
+    description: ''
+  - name: is_confirmed
+    type: boolean
+    description: ''
+  - name: check_number
+    type: integer
+    description: ''
+  - name: coupon_status
+    type: character varying
+    description: ''
+  - name: previous_order_id
+    type: integer
+    description: ''
+  - name: state_last_modified_date
+    type: timestamp with time zone
+    description: ''
+  - name: device
+    type: text
+    description: ''
+  - name: calculator_version
+    type: character varying
+    description: ''
+  - name: policy_status
+    type: character varying
+    description: ''
+  - name: commission
+    type: double precision
+    description: ''
+  - name: new_insurance_image
+    type: character varying
+    description: ''
+  - name: delay_penalty
+    type: integer
+    description: ''
+  - name: extra_agency_discount
+    type: integer
+    description: ''
+  - name: partner_id
+    type: integer
+    description: 'key to join information with table partners_api_partner'
+  - name: last_recalculate_date
+    type: timestamp with time zone
+    description: ''
+  - name: deletion_reason
+    type: character varying
+    description: ''
+  - name: extra_bimebazar_discount
+    type: integer
+    description: ''
+  - name: calc_response_on_deletion
+    type: text
+    description: ''
+  - name: failed_payment
+    type: boolean
+    description: ''
+  - name: installments_due
+    type: character varying
+    description: ''
+  - name: affiliation_code
+    type: text
+    description: ''
+  - name: utm_data
+    type: text
+    description: ''
+  - name: correction_fields
+    type: text
+    description: ''
+  - name: failed_delivery
+    type: boolean
+    description: ''
+  - name: has_delivery
+    type: boolean
+    description: ''
+  - name: gateway_status
+    type: character varying
+    description: ''
+  - name: ready_to_post_date
+    type: timestamp with time zone
+    description: ''
+  - name: initial_inquiry_time
+    type: timestamp with time zone
+    description: ''
+  - name: reconciliation_reason
+    type: character varying
+    description: ''
+  - name: installment_type
+    type: character varying
+    description: ''
+  - name: installment_date
+    type: date
+    description: ''
+  - name: installment_plan_interest
+    type: integer
+    description: ''
+  - name: installment_plan_uid
+    type: uuid
+    description: ''
+  - name: installment_plans
+    type: jsonb
+    description: ''
+  - name: static_payment_invoice_id
+    type: integer
+    description: ''
+  - name: order_payback_reason_id
+    type: integer
+    description: ''
+  - name: tax_factor
+    type: double precision
+    description: ''
+  - name: first_paid_date
+    type: timestamp with time zone
+    description: ''
+  - name: inspection_time
+    type: timestamp with time zone
+    description: ''
+  - name: promissory_fetch_time
+    type: timestamp with time zone
+    description: ''
+  - name: has_charity
+    type: boolean
+    description: ''
+  - name: current_policy_exp_date
+    type: date
+    description: ''
+  - name: extendable
+    type: boolean
+    description: ''
+  - name: pay_back_order_id
+    type: integer
+    description: ''
+  - name: last_cancellation_request_date
+    type: timestamp with time zone
+    description: ''
+  - name: extra_correction_fields
+    type: text
+    description: ''
+  - name: upload_later
+    type: boolean
+    description: ''
+  - name: insurance_number
+    type: character varying
+    description: ''
+  - name: commission_issuance
+    type: double precision
+    description: ''
+  - name: commission_marketer
+    type: double precision
+    description: ''
+  - name: commission_risk
+    type: double precision
+    description: ''
+  - name: commission_supplement
+    type: double precision
+    description: ''
+  - name: cross_sell_id
+    type: integer
+    description: ''
+  - name: automatic_issuance_draft_status
+    type: character varying
+    description: ''
+- name: order_carbodyorder
+  approx_rows: 0
+  description: ''
+  keywords: []
+  columns:
+  - name: order_ptr_id
+    type: integer
+    description: ''
+  - name: car_production_year
+    type: integer
+    description: ''
+  - name: car_id_card_front
+    type: character varying
+    description: ''
+  - name: car_id_card_back
+    type: character varying
+    description: ''
+  - name: car_usage
+    type: character varying
+    description: ''
+  - name: last_policy_image
+    type: character varying
+    description: ''
+  - name: years_without_incident
+    type: smallint
+    description: ''
+  - name: car_production_month
+    type: integer
+    description: ''
+  - name: car_is_new
+    type: boolean
+    description: ''
+  - name: car_is_imported
+    type: boolean
+    description: ''
+  - name: car_value
+    type: bigint
+    description: ''
+  - name: car_accessories_value
+    type: integer
+    description: ''
+  - name: has_previous_policy
+    type: boolean
+    description: ''
+  - name: cover_chemical
+    type: boolean
+    description: ''
+  - name: cover_transportation
+    type: boolean
+    description: ''
+  - name: cover_price_fluctuation
+    type: boolean
+    description: ''
+  - name: cover_glass_break
+    type: boolean
+    description: ''
+  - name: cover_natural_disasters
+    type: boolean
+    description: ''
+  - name: cover_travel_abroad
+    type: boolean
+    description: ''
+  - name: cover_theft_of_parts
+    type: boolean
+    description: ''
+  - name: cover_depreciation_cost
+    type: boolean
+    description: ''
+  - name: cover_personal_disasters
+    type: boolean
+    description: ''
+  - name: cover_scratch
+    type: boolean
+    description: ''
+  - name: cover_suspension_cost
+    type: boolean
+    description: ''
+  - name: years_without_incident_extra
+    type: integer
+    description: ''
+  - name: discount_third_party
+    type: character varying
+    description: ''
+  - name: discount_free_zone
+    type: boolean
+    description: ''
+  - name: discount_temporal_pass
+    type: boolean
+    description: ''
+  - name: discount_faculty_member
+    type: boolean
+    description: ''
+  - name: discount_isar
+    type: boolean
+    description: ''
+  - name: car_model_id
+    type: integer
+    description: ''
+  - name: life_company_id
+    type: integer
+    description: ''
+  - name: third_party_company_id
+    type: integer
+    description: ''
+  - name: car_id_green_card
+    type: character varying
+    description: ''
+  - name: last_policy_delivery_state
+    type: character varying
+    description: ''
+  - name: new_policy_image
+    type: character varying
+    description: ''
+  - name: inspect_address_id
+    type: integer
+    description: ''
+  - name: inspect_time_end
+    type: timestamp with time zone
+    description: ''
+  - name: inspect_time_start
+    type: timestamp with time zone
+    description: ''
+  - name: life_policy_starting_year
+    type: character varying
+    description: ''
+  - name: car_body_company_id
+    type: integer
+    description: ''
+  - name: driver_discount_percent
+    type: double precision
+    description: ''
+  - name: thirdparty_discount_percent
+    type: double precision
+    description: ''
+  - name: vehicle_brand
+    type: character varying
+    description: ''
+  - name: vehicle_model
+    type: character varying
+    description: ''
+  - name: last_third_party_image
+    type: character varying
+    description: ''
+  - name: cover_without_franchise
+    type: boolean
+    description: ''
+  - name: policy_holder_id
+    type: integer
+    description: ''
+  - name: cover_price_fluctuation_100
+    type: boolean
+    description: ''
+  - name: cover_price_fluctuation_50
+    type: boolean
+    description: ''
+  - name: cover_theft_of_parts_20
+    type: boolean
+    description: ''
+  - name: cover_theft_of_parts_5
+    type: boolean
+    description: ''
+  - name: inspect_type
+    type: character varying
+    description: ''
+  - name: covers_type
+    type: jsonb
+    description: ''
+  - name: sanhab_info_id
+    type: integer
+    description: ''
+  - name: company_white_sheet_image
+    type: character varying
+    description: ''
+  - name: inspection_branch_id
+    type: integer
+    description: ''
+  - name: inspection_result
+    type: character varying
+    description: ''
+  - name: car_plate_id
+    type: integer
+    description: ''
+  - name: cover_price_drop
+    type: boolean
+    description: ''
+  - name: cover_war_damages
+    type: boolean
+    description: ''
+  - name: car_brand_color_id
+    type: integer
+    description: ''
+- name: order_carbrand
+  approx_rows: 0
+  description: ''
+  keywords: []
+  columns:
+  - name: id
+    type: integer
+    description: ''
+  - name: name
+    type: character varying
+    description: ''
+  - name: description
+    type: character varying
+    description: ''
+  - name: uid
+    type: character varying
+    description: ''
+  - name: name_en
+    type: character varying
+    description: ''
+  - name: logo
+    type: character varying
+    description: ''
+  - name: is_active
+    type: boolean
+    description: ''
+  - name: uses
+    type: integer
+    description: ''
+  - name: type
+    type: character varying
+    description: ''
+  - name: wizard_model_placeholder
+    type: character varying
+    description: ''
+  - name: car_usage
+    type: ARRAY
+    description: ''
+- name: order_carbrandcolor
+  approx_rows: 0
+  description: ''
+  keywords: []
+  columns:
+  - name: id
+    type: integer
+    description: ''
+  - name: ordering
+    type: integer
+    description: ''
+  - name: is_active
+    type: boolean
+    description: ''
+  - name: car_brand_id
+    type: integer
+    description: ''
+  - name: car_color_id
+    type: integer
+    description: ''
+- name: order_carcolor
+  approx_rows: 0
+  description: ''
+  keywords: []
+  columns:
+  - name: id
+    type: integer
+    description: ''
+  - name: name_en
+    type: character varying
+    description: ''
+  - name: name_fa
+    type: character varying
+    description: ''
+- name: order_carmodel
+  approx_rows: 0
+  description: ''
+  keywords: []
+  columns:
+  - name: id
+    type: integer
+    description: ''
+  - name: cylinder_num
+    type: character varying
+    description: ''
+  - name: name
+    type: character varying
+    description: ''
+  - name: description
+    type: character varying
+    description: ''
+  - name: uid
+    type: character varying
+    description: ''
+  - name: production_year
+    type: character varying
+    description: ''
+  - name: name_en
+    type: character varying
+    description: ''
+  - name: car_brand_id
+    type: integer
+    description: ''
+  - name: photo
+    type: character varying
+    description: ''
+  - name: is_active
+    type: boolean
+    description: ''
+  - name: body_name
+    type: character varying
+    description: ''
+  - name: load_capacity
+    type: integer
+    description: ''
+  - name: multi_wheel
+    type: boolean
+    description: ''
+  - name: passanger_capacity
+    type: integer
+    description: ''
+  - name: alternative_names
+    type: text
+    description: ''
+  - name: created_type
+    type: character varying
+    description: ''
+- name: order_carprice
+  approx_rows: 0
+  description: ''
+  keywords: []
+  columns:
+  - name: id
+    type: integer
+    description: ''
+  - name: price
+    type: bigint
+    description: ''
+  - name: production_year
+    type: character varying
+    description: ''
+  - name: is_imported
+    type: boolean
+    description: ''
+  - name: bb_car_model_id
+    type: integer
+    description: ''
+  - name: created_date
+    type: timestamp with time zone
+    description: ''
+  - name: hamrah_brand
+    type: character varying
+    description: ''
+  - name: hamrah_car_id
+    type: integer
+    description: ''
+  - name: hamrah_model
+    type: character varying
+    description: ''
+  - name: hamrah_type
+    type: character varying
+    description: ''
+  - name: last_modified_date
+    type: timestamp with time zone
+    description: ''
+  - name: price_down
+    type: bigint
+    description: ''
+  - name: price_up
+    type: bigint
+    description: ''
+- name: order_complete_carbodynoinspectionconfig
+  approx_rows: 0
+  description: ''
+  keywords: []
+  columns:
+  - name: id
+    type: integer
+    description: ''
+  - name: maximum_days
+    type: smallint
+    description: ''
+  - name: minimum_days
+    type: smallint
+    description: ''
+  - name: is_active
+    type: boolean
+    description: ''
+- name: order_thirdpartyorder
+  approx_rows: 0
+  description: ''
+  keywords: []
+  columns:
+  - name: order_ptr_id
+    type: integer
+    description: ''
+  - name: car_production_year
+    type: integer
+    description: ''
+  - name: car_id_card_front
+    type: character varying
+    description: ''
+  - name: car_id_card_back
+    type: character varying
+    description: ''
+  - name: car_usage
+    type: character varying
+    description: ''
+  - name: last_policy_image
+    type: character varying
+    description: ''
+  - name: years_without_incident
+    type: integer
+    description: ''
+  - name: car_police_id
+    type: character varying
+    description: ''
+  - name: car_vin
+    type: character varying
+    description: ''
+  - name: car_engine_id
+    type: character varying
+    description: ''
+  - name: car_chassis_id
+    type: character varying
+    description: ''
+  - name: car_color
+    type: character varying
+    description: ''
+  - name: liability_property_damage
+    type: integer
+    description: ''
+  - name: car_model_id
+    type: integer
+    description: ''
+  - name: policy_term
+    type: smallint
+    description: ''
+  - name: car_id_green_card
+    type: character varying
+    description: ''
+  - name: num_of_used_person_coupon
+    type: integer
+    description: ''
+  - name: num_of_used_property_coupon
+    type: integer
+    description: ''
+  - name: car_is_new
+    type: boolean
+    description: ''
+  - name: car_production_month
+    type: integer
+    description: ''
+  - name: last_policy_years_without_incident
+    type: integer
+    description: ''
+  - name: has_incident_last_year
+    type: boolean
+    description: ''
+  - name: last_policy_delivery_state
+    type: character varying
+    description: ''
+  - name: new_policy_image
+    type: character varying
+    description: ''
+  - name: driver_discount_percent
+    type: double precision
+    description: ''
+  - name: thirdparty_discount_percent
+    type: double precision
+    description: ''
+  - name: vehicle_brand
+    type: character varying
+    description: ''
+  - name: vehicle_model
+    type: character varying
+    description: ''
+  - name: driver_damage_count
+    type: smallint
+    description: ''
+  - name: driver_no_damage_factor
+    type: character varying
+    description: ''
+  - name: life_damage_count
+    type: smallint
+    description: ''
+  - name: no_damage_factor
+    type: character varying
+    description: ''
+  - name: property_damage_count
+    type: smallint
+    description: ''
+  - name: last_policy_start_date
+    type: date
+    description: ''
+  - name: new_no_damage_factor
+    type: character varying
+    description: ''
+  - name: new_driver_no_damage_factor
+    type: character varying
+    description: ''
+  - name: cylinder_type
+    type: character varying
+    description: ''
+  - name: policy_holder_id
+    type: integer
+    description: ''
+  - name: driving_license
+    type: character varying
+    description: ''
+  - name: national_card_image
+    type: character varying
+    description: ''
+  - name: driving_license_back
+    type: character varying
+    description: ''
+  - name: national_card_back_image
+    type: character varying
+    description: ''
+  - name: is_owner
+    type: boolean
+    description: ''
+  - name: change_ownership_status
+    type: character varying
+    description: ''
+  - name: endorsement_transition_discount_image
+    type: character varying
+    description: ''
+  - name: sanhab_info_id
+    type: integer
+    description: ''
+  - name: previous_sanhab_info_id
+    type: integer
+    description: ''
+  - name: company_white_sheet_image
+    type: character varying
+    description: ''
+  - name: riveted_license_plate_image
+    type: character varying
+    description: ''
+  - name: car_plate_id
+    type: integer
+    description: ''
+  - name: driver_commitment
+    type: bigint
+    description: ''
+  - name: life_commitment
+    type: bigint
+    description: ''
+  - name: car_brand_color_id
+    type: integer
+    description: ''
+  - name: first_page_identity_card_discount_transferor
+    type: character varying
+    description: ''
+  - name: identity_card_page_current_owner
+    type: character varying
+    description: ''
+  - name: spouse_details_page_discount_transferor
+    type: character varying
+    description: ''
+  - name: transferor_owner_relationship
+    type: character varying
+    description: ''
+  - name: children_details_page_identity_card_mother
+    type: character varying
+    description: ''
+  - name: children_details_page_identity_card_owner
+    type: character varying
+    description: ''
+  - name: first_page_identity_card_current_owner
+    type: character varying
+    description: ''
+  - name: first_page_identity_card_transferor_child
+    type: character varying
+    description: ''
+  - name: first_page_identity_card_transferor_father
+    type: character varying
+    description: ''
+  - name: first_page_identity_card_transferor_mother
+    type: character varying
+    description: ''
+  - name: first_page_identity_card_transferor_spouse
+    type: character varying
+    description: ''
+  - name: spouse_details_page_identity_card_owner
+    type: character varying
+    description: ''
+  - name: spouse_details_page_identity_card_spouse
+    type: character varying
+    description: ''
+  - name: children_details_page_identity_card_father
+    type: character varying
+    description: ''
+- name: order_trackingcode
+  approx_rows: 0
+  description: ''
+  keywords: []
+  columns:
+  - name: id
+    type: integer
+    description: ''
+  - name: code
+    type: character varying
+    description: ''
+  - name: used
+    type: boolean
+    description: ''
+- name: order_transition
+  approx_rows: 0
+  description: ''
+  keywords: []
+  columns:
+  - name: id
+    type: integer
+    description: ''
+  - name: slug
+    type: character varying
+    description: ''
+  - name: type
+    type: character varying
+    description: ''
+  - name: from_state_id
+    type: integer
+    description: ''
+  - name: to_state_id
+    type: integer
+    description: ''
+  - name: is_active
+    type: boolean
+    description: ''
+- name: order_sanhabinfo
+  approx_rows: 0
+  description: ''
+  keywords: []
+  columns:
+  - name: id
+    type: integer
+    description: ''
+  - name: created_date
+    type: timestamp with time zone
+    description: ''
+  - name: last_modified_date
+    type: timestamp with time zone
+    description: ''
+  - name: national_id
+    type: character varying
+    description: ''
+  - name: car_plate
+    type: character varying
+    description: ''
+  - name: unique_code
+    type: character varying
+    description: ''
+  - name: car_usage
+    type: character varying
+    description: ''
+  - name: issued_date
+    type: date
+    description: ''
+  - name: last_policy_start_date
+    type: date
+    description: ''
+  - name: last_policy_exp_date
+    type: date
+    description: ''
+  - name: car_production_year
+    type: integer
+    description: ''
+  - name: life_cover_old
+    type: integer
+    description: ''
+  - name: financial_cover_old
+    type: integer
+    description: ''
+  - name: car_info_detail
+    type: jsonb
+    description: ''
+  - name: extra_data
+    type: jsonb
+    description: ''
+  - name: car_brand_id
+    type: integer
+    description: ''
+  - name: car_model_id
+    type: integer
+    description: ''
+  - name: previous_company_id
+    type: integer
+    description: ''
+  - name: tracking_code
+    type: character varying
+    description: ''
+  - name: first_api_state
+    type: character varying
+    description: ''
+  - name: second_api_state
+    type: character varying
+    description: ''
+  - name: is_issued
+    type: boolean
+    description: ''
+  - name: full_name
+    type: character varying
+    description: ''
+  - name: user_id
+    type: integer
+    description: ''
+  - name: financial_cover
+    type: bigint
+    description: ''
+  - name: life_cover
+    type: bigint
+    description: ''
+- name: order_state
+  approx_rows: 0
+  description: ''
+  keywords: []
+  columns:
+  - name: id
+    type: integer
+    description: ''
+  - name: name
+    type: character varying
+    description: ''
+  - name: index
+    type: integer
+    description: ''
+- name: users_userprofile
+  approx_rows: 0
+  description: ''
+  keywords: []
+  columns:
+  - name: created_date
+    type: timestamp with time zone
+    description: ''
+  - name: last_modified_date
+    type: timestamp with time zone
+    description: ''
+  - name: father_name
+    type: character varying
+    description: ''
+  - name: national_id
+    type: character varying
+    description: ''
+  - name: id_num
+    type: character varying
+    description: ''
+  - name: birth_date
+    type: date
+    description: ''
+  - name: cell_num
+    type: character varying
+    description: ''
+  - name: gender
+    type: character varying
+    description: ''
+  - name: user_id
+    type: integer
+    description: ''
+  - name: cash_credit
+    type: integer
+    description: ''
+  - name: blocked_cash_credit
+    type: integer
+    description: ''
+  - name: referral_code
+    type: character varying
+    description: ''
+  - name: sheba_account_number
+    type: character varying
+    description: ''
+  - name: address_id
+    type: integer
+    description: ''
+  - name: id
+    type: integer
+    description: ''
+  - name: has_seen_profile_pop_up
+    type: boolean
+    description: ''
+  - name: acquisition_partner_id
+    type: integer
+    description: ''
+  - name: last_partner_id
+    type: integer
+    description: ''
+  - name: last_partner_redirect_date
+    type: timestamp with time zone
+    description: ''
+  - name: is_cell_num_verified
+    type: boolean
+    description: ''
+  - name: avatar
+    type: character varying
+    description: ''
+  - name: nickname
+    type: character varying
+    description: ''
+  - name: credit_scoring_nid
+    type: character varying
+    description: ''
+  - name: is_tara_authenticated
+    type: character varying
+    description: ''
+  - name: credit_scoring_tag
+    type: boolean
+    description: ''
+- name: order_policyholderprofile
+  approx_rows: 0
+  description: ''
+  keywords: []
+  columns:
+  - name: id
+    type: integer
+    description: ''
+  - name: created_date
+    type: timestamp with time zone
+    description: ''
+  - name: last_modified_date
+    type: timestamp with time zone
+    description: ''
+  - name: first_name
+    type: character varying
+    description: ''
+  - name: last_name
+    type: character varying
+    description: ''
+  - name: father_name
+    type: character varying
+    description: ''
+  - name: national_id
+    type: character varying
+    description: ''
+  - name: birth_date
+    type: date
+    description: ''
+  - name: cell_num
+    type: character varying
+    description: ''
+  - name: gender
+    type: character varying
+    description: ''
+  - name: is_active
+    type: boolean
+    description: ''
+  - name: user_id
+    type: integer
+    description: ''
+  - name: delivery_address_id
+    type: integer
+    description: ''
+- name: auth_user
+  approx_rows: 0
+  description: ''
+  keywords: []
+  columns:
+  - name: id
+    type: integer
+    description: ''
+  - name: password
+    type: character varying
+    description: ''
+  - name: last_login
+    type: timestamp with time zone
+    description: ''
+  - name: is_superuser
+    type: boolean
+    description: ''
+  - name: username
+    type: character varying
+    description: ''
+  - name: first_name
+    type: character varying
+    description: ''
+  - name: last_name
+    type: character varying
+    description: ''
+  - name: email
+    type: character varying
+    description: ''
+  - name: is_staff
+    type: boolean
+    description: ''
+  - name: is_active
+    type: boolean
+    description: ''
+  - name: date_joined
+    type: timestamp with time zone
+    description: ''
+
+- name: partners_api_partner
+  approx_rows: 0
+  description: ''
+  keywords: []
+  columns:
+  - name: id
+    type: integer
+    description: ''
+  - name: name
+    type: character varying
+    description: ''
+  - name: accepted_ips
+    type: text
+    description: ''
+  - name: is_active
+    type: boolean
+    description: ''
+  - name: order_types
+    type: ARRAY
+    description: ''
+  - name: account_id
+    type: integer
+    description: ''
+  - name: short_name
+    type: character varying
+    description: ''
+  - name: can_authenticate_or_create_user
+    type: boolean
+    description: ''
+  - name: share_cell_num_during_payment
+    type: boolean
+    description: ''
+  - name: user_join_date
+    type: integer
+    description: ''
+  - name: white_label
+    type: boolean
+    description: ''
+  - name: logo
+    type: character varying
+    description: ''
+  - name: can_place_installment_order
+    type: boolean
+    description: ''
+  - name: cookie_expiration_duration
+    type: integer
+    description: ''
+  - name: valid_pay_ways
+    type: ARRAY
+    description: ''
+  - name: name_fa
+    type: character varying
+    description: ''
+  - name: short_url_base
+    type: character varying
+    description: ''
+  - name: share_bimebazar_extra_discount
+    type: boolean
+    description: ''
+  - name: use_token_for_login_redirect
+    type: boolean
+    description: ''
+  - name: has_promissory_payment
+    type: boolean
+    description: ''
+  - name: needs_payment_reference_code
+    type: boolean
+    description: ''
+  - name: valid_bank_portal
+    type: character varying
+    description: ''
+  - name: optional_upload_cheque_image
+    type: boolean
+    description: ''
+  - name: after_payment_url
+    type: character varying
+    description: ''
+  - name: compare_url
+    type: character varying
+    description: ''
+  - name: complete_url
+    type: character varying
+    description: ''
+  - name: invoice_url
+    type: character varying
+    description: ''
+  - name: profile_url
+    type: character varying
+    description: ''
+  - name: wizard_url
+    type: character varying
+    description: ''
+  - name: has_bnpl_payment
+    type: boolean
+    description: ''
+  - name: has_installment_payment
+    type: boolean
+    description: ''
+  - name: supporting_by_bimebazar
+    type: boolean
+    description: ''
+  - name: has_bb_bnpl_payment
+    type: boolean
+    description: ''
+  - name: white_label_domain
+    type: character varying
+    description: ''
+  - name: bb_services_user_token
+    type: character varying
+    description: ''
+  - name: delay_penalty_threshold_days
+    type: smallint
+    description: ''
+  - name: penalty_rate
+    type: double precision
+    description: ''
+  - name: has_tara_payment
+    type: boolean
+    description: ''
+  - name: priority
+    type: integer
+    description: ''
